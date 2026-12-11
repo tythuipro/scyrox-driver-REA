@@ -25,7 +25,9 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from PySide6.QtCore import QObject, QStandardPaths, QThread, Qt, QTimer, Signal, Slot
+from PySide6.QtCore import (
+    QObject, QRunnable, QStandardPaths, QThreadPool, Qt, QTimer, Signal, Slot,
+)
 from PySide6.QtGui import QKeyEvent, QMouseEvent
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QComboBox, QFormLayout, QGridLayout, QHBoxLayout,
@@ -78,21 +80,31 @@ def qt_to_hid(key: int) -> int | None:
     return None
 
 
-class Worker(QObject):
+class _Signals(QObject):
     done = Signal(object)
     failed = Signal(str)
     progress = Signal(str)
 
-    def __init__(self, mode: str, params: dict):
+
+class _Job(QRunnable):
+    """One HID operation on the thread pool.
+
+    A fresh open per job plus a busy-guard in MainWindow means jobs
+    never overlap — the previous per-operation QThread/Worker objects
+    were overwritten while still finishing, which crashed the app
+    right after applying changes.
+    """
+
+    def __init__(self, mode: str, params: dict, signals: _Signals):
         super().__init__()
         self.mode = mode
         self.params = params
+        self.signals = signals
 
-    @Slot()
     def run(self):
         dev = None
         try:
-            info, dev = open_device(log=lambda m: self.progress.emit(str(m)))
+            info, dev = open_device(log=lambda m: self.signals.progress.emit(str(m)))
             result = {"device": f"{info.get('product_string')!r} "
                                 f"pid=0x{info['product_id']:04x}"}
             if self.mode == "read":
@@ -119,7 +131,7 @@ class Worker(QObject):
                 result["version_raw"] = dev.get_version()["raw"]
             elif self.mode == "sensor":
                 p = self.params
-                self.progress.emit("Applying sensor settings…")
+                self.signals.progress.emit("Applying sensor settings…")
                 if p.get("lod") is not None:
                     dev.set_lod_mm(p["lod"])
                 if p.get("sleep") is not None:
@@ -149,7 +161,7 @@ class Worker(QObject):
                 if p.get("hz") is not None:
                     # LAST: may reset/re-enumerate the receiver.
                     # Device handles reconnect + readback verification.
-                    self.progress.emit("Changing polling rate (device may re-enumerate)…")
+                    self.signals.progress.emit("Changing polling rate (device may re-enumerate)…")
                     dev.set_report_rate_hz(p["hz"])
                 result["applied"] = True
             elif self.mode == "keys":
@@ -167,12 +179,12 @@ class Worker(QObject):
                 dev.set_profile(self.params["index"])
                 result["applied"] = True
             elif self.mode == "restore":
-                self.progress.emit("Factory reset — device will re-enumerate…")
+                self.signals.progress.emit("Factory reset — device will re-enumerate…")
                 dev.factory_reset()
                 result["applied"] = True
-            self.done.emit(result)
+            self.signals.done.emit(result)
         except Exception as e:  # noqa: BLE001
-            self.failed.emit(str(e))
+            self.signals.failed.emit(str(e))
         finally:
             try:
                 if dev is not None:
@@ -483,40 +495,51 @@ class MainWindow(QMainWindow):
 
     # ---------- workers ----------
     def start_work(self, mode, params):
+        if getattr(self, "_busy", False):
+            # Never overlap jobs: queue latest request, run it on finish.
+            self._pending = (mode, params)
+            self.status.setText("Queued…")
+            return
+        self._busy = True
+        self._set_busy(True)
         self.status.setText("Working…")
-        for b in (self.refresh_btn, self.restore_btn, self.apply_sensor_btn):
-            b.setEnabled(False)
-        self.thread = QThread()
-        self.worker = Worker(mode, params)
-        self.worker.moveToThread(self.thread)
-        self.thread.started.connect(self.worker.run)
-        self.worker.done.connect(self.on_done)
-        self.worker.failed.connect(self.on_failed)
-        self.worker.progress.connect(lambda m: self.status.setText(str(m)))
-        self.worker.done.connect(self.thread.quit)
-        self.worker.failed.connect(self.thread.quit)
-        self.thread.finished.connect(self.thread.deleteLater)
-        self.thread.start()
+        signals = _Signals()
+        job = _Job(mode, params, signals)
+        self._jobs = [job]  # strong ref until done/failed slot runs
+        signals.done.connect(self.on_done)
+        signals.failed.connect(self.on_failed)
+        signals.progress.connect(lambda m: self.status.setText(str(m)))
+        QThreadPool.globalInstance().start(job)
 
     def _set_busy(self, busy):
         for b in (self.refresh_btn, self.restore_btn, self.apply_sensor_btn):
             b.setEnabled(not busy)
 
+    def _finish(self):
+        self._jobs = []
+        self._busy = False
+        pending = getattr(self, "_pending", None)
+        self._pending = None
+        if pending is not None:
+            self.start_work(*pending)
+        else:
+            self._set_busy(False)
+
     @Slot(object)
     def on_done(self, result):
-        self._set_busy(False)
         self.device_label.setText(result.get("device", ""))
         if "rate_hz" in result:
             self._populate(result)
             self.status.setText("Read OK")
         elif result.get("applied"):
             self.status.setText("Applied. Refreshing…")
-            self.start_work("read", {})
+            self._pending = ("read", {})
+        self._finish()
 
     @Slot(str)
     def on_failed(self, msg):
-        self._set_busy(False)
         self.status.setText("Error")
+        self._finish()
         QMessageBox.warning(self, "Scyrox", f"{msg}\n\nWake/move the mouse and retry.")
 
     def _populate(self, r):
