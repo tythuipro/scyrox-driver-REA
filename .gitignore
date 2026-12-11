@@ -1,0 +1,7 @@
+/target
+/vendor
+/build-dir
+/.flatpak-builder
+/flatpak-repo
+/scyrox.flatpak
+__pycache__/

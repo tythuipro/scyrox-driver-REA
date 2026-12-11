@@ -162,6 +162,56 @@ python scyrox_gui.py                   # Qt GUI (same features, dropdowns/spins)
 GUI deps: `pip install -r requirements-gui.txt` (Windows), or on
 CachyOS `sudo pacman -S python-pyside6 python-hidapi`.
 
+## Rust driver + Flatpak (`src/`, `com.scyrox.driver.yml`)
+
+Single-binary port of `scyrox.py` + `scyrox_gui.py`:
+`src/protocol.rs` (17-byte Report ID 0x08 packets, flash records, typed
+ReportRate/Lod/SleepTime/SensorMode/BoolSetting/DPI/key/macro/battery types),
+`src/device.rs` (Transport trait, `hidapi` transport, reconnect-with-backoff
+after polling-rate re-enumeration, read-back verification),
+`src/worker.rs` (dedicated HID worker thread, `std::sync::mpsc`; GUI never
+touches HID), `src/gui.rs` (`eframe`/`egui` glow renderer, Wayland + X11).
+GUI is a full egui port of the OpenMouse control panel
+(https://github.com/OpenMouse-Project/openmouse, AGPL-3.0; `DESIGN.md` +
+`tokens.css` there are the source: sidebar incl. 68px collapsed rail, device
+rail, tab well, 13 runtime themes incl. light, ASCII glow field ported from
+`shared/ascii.ts`, DM Sans from `assets/fonts/` SIL OFL 1.1, floating help
+panel, battery-history chart, and the pending-changes Apply/Revert bar —
+setting rows edit local state and `ApplyBatch` flashes them in one worker
+open, polling rate last). Device pictures: Scyrox V6/V8/V8S renders copied
+to `assets/devices/` (V8 embedded by default, switchable in Settings →
+Artwork, painter silhouette fallback) and all upstream device/logo pictures
+copied to `assets/openmouse/` for reference. Provenance per upstream
+`public/devices/README.md`: Scyrox renders are vendor product art from
+Scyrox's official galleries — redistribution terms unconfirmed upstream, so
+confirm rights before any public release of a bundle containing them.
+
+```bash
+cargo test            # in-memory FakeTransport protocol tests (no hardware)
+cargo build --release # native binary: target/release/scyrox
+./target/release/scyrox --list    # enumerate VID 0x3554 interfaces
+./target/release/scyrox --probe   # read-only snapshot (rate/DPI/battery/keys)
+./target/release/scyrox           # GUI
+```
+
+Flatpak (Freedesktop 25.08 + `org.freedesktop.Sdk.Extension.rust-stable`,
+`--device=all` for `/dev/hidraw*`, offline build from `cargo vendor` output
+which the script regenerates):
+
+```bash
+scripts/build-flatpak.sh          # writes ./scyrox.flatpak (single-file bundle)
+flatpak install --user -y ./scyrox.flatpak
+flatpak run com.scyrox.driver
+flatpak run --command=scyrox com.scyrox.driver --probe   # headless check
+```
+
+Permissions: install `99-scyrox.rules` first (see Linux permissions below;
+the rule sets `MODE="0660"`, `GROUP="users"` + `TAG+="uaccess"` — on systems
+where uaccess alone applies no ACL, hidraw stays root-only and every probe
+fails with "no responsive interface"). Symptom check:
+`python3 -c "import os; os.open('/dev/hidraw8', os.O_RDWR)"` must not raise
+`Permission denied`.
+
 ### GUI (`scyrox_gui.py`, modeled on the official UI)
 
 Header: battery % bar + charging state (from unsolicited cmd-10 pushes),

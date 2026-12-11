@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>com.scyrox.driver</id>
+  <name>Scyrox Mouse Settings</name>
+  <summary>Configure Scyrox mouse DPI, polling rate, buttons and macros</summary>
+  <description>
+    <p>Rust + egui driver for Scyrox mice/dongles (VID 0x3554) speaking the
+    reverse-engineered 17-byte Report ID 0x08 HID protocol: DPI stages,
+    polling rate 125-8000 Hz with automatic reconnect after re-enumeration,
+    LOD, sleep, debounce, angle mode/snap, ripple, motion sync, 20K, button
+    remapping, macros, pairing and factory restore.</p>
+  </description>
+  <launchable type="desktop-id">com.scyrox.driver.desktop</launchable>
+  <developer_name>Scyrox driver (REA)</developer_name>
+  <url type="homepage">https://github.com/</url>
+  <metadata_license>MIT</metadata_license>
+  <project_license>MIT</project_license>
+  <provides>
+    <binary>scyrox</binary>
+  </provides>
+  <releases>
+    <release version="0.1.0" date="2026-12-12">
+      <description><p>Initial Rust + egui port of the Python implementation.</p></description>
+    </release>
+  </releases>
+</component>

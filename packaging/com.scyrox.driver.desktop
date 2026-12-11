@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Scyrox Mouse Settings
+GenericName=Scyrox Driver
+Comment=Configure Scyrox mouse DPI, polling rate, buttons and macros over USB HID
+Exec=scyrox
+Icon=com.scyrox.driver
+Terminal=false
+Categories=Settings;HardwareSettings;Utility;
+Keywords=scyrox;mouse;dpi;hid;gaming;
+StartupNotify=true
