@@ -1,0 +1,11 @@
+# ScyRox HID vendor interface (VID 0x3554) — allow hidapi /dev/hidraw* access
+# Install (Arch / CachyOS):
+#   sudo cp 99-scyrox.rules /etc/udev/rules.d/
+#   sudo udevadm control --reload-rules && sudo udevadm trigger
+#   replug the dongle/mouse, then verify: ls -l /dev/hidraw*
+# TAG+="uaccess" grants the local seat user ACL access without sudo/group edits.
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="3554", ATTRS{idProduct}=="f5f6", MODE="0660", TAG+="uaccess"
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="3554", ATTRS{idProduct}=="f515", MODE="0660", TAG+="uaccess"
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="3554", ATTRS{idProduct}=="f5f4", MODE="0660", TAG+="uaccess"
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="3554", ATTRS{idProduct}=="f517", MODE="0660", TAG+="uaccess"
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="3554", ATTRS{idProduct}=="f5f7", MODE="0660", TAG+="uaccess"
